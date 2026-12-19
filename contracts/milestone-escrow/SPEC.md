@@ -48,6 +48,8 @@ stateDiagram-v2
     Disputed --> Released: resolve_dispute (release), split with no client share
     Disputed --> Refunded: resolve_dispute (refund), split with no freelancer share
     Disputed --> Split: apply_dispute_arbitration_split, admin_override_streaming_release
+    Disputed --> Delivered: escalate_dispute (restores previous status)
+    Disputed --> PartiallyReleased: escalate_dispute (restores previous status)
     Released --> [*]
     Refunded --> [*]
 ```
@@ -214,8 +216,9 @@ must match the job), and keeps `total_amount == Σ milestone.amounts`.
 |---|---|---|---|---|---|---|
 | `raise_dispute` | client or freelancer | `ensure_not_paused`; funded; accepted by both; milestone amount > 0 (`InvalidAmount`); a `Delivered` milestone's auto-release deadline has not passed (`ReviewWindowClosed`) | `Delivered`, `PartiallyReleased` | `Disputed` | none | `dispute` |
 | `submit_evidence` | client or freelancer | `ensure_not_paused`; funded; milestone `Disputed`; fewer than `MAX_DISPUTE_EVIDENCE_ENTRIES` hashes recorded | `Disputed` | `Disputed` | none | `evidence` |
-| `resolve_dispute` | arbiter | `ensure_not_paused`; funded; accepted by both | `Disputed` | `Released` (release) or `Refunded` (refund) | → freelancer or → client, remaining capped at available balance | `resolve` |
-| `apply_dispute_arbitration_split` | arbiter | `ensure_not_paused`; funded; accepted by both | `Disputed` | `Refunded`, `Split` or `Released` depending on the shares | → client and → freelancer by `client_refund_bps`, capped at available balance | `resolve`, `arbsplit` |
+| `escalate_dispute` | client or freelancer | `ensure_not_paused`; funded; dispute metadata present; pause-adjusted dispute timeout elapsed (`DisputeTimeoutNotReached` otherwise) | `Disputed` | Restores the pre-dispute status (`Delivered` or `PartiallyReleased`) | none | `dispescal` |
+| `resolve_dispute` | arbiter | `ensure_not_paused`; funded; accepted by both | `Disputed` | `Released` (release) or `Refunded` (refund) | rejects with `InsufficientBalance` if available balance is below remaining; arbiter fee is paid first, then the remainder goes to the selected party | `resolve` |
+| `apply_dispute_arbitration_split` | arbiter | `ensure_not_paused`; funded; accepted by both | `Disputed` | `Refunded`, `Split` or `Released` depending on the shares | rejects with `InsufficientBalance` if available balance is below remaining; arbiter fee is deducted first, then the remainder is split by `client_refund_bps` | `resolve`, `arbsplit` |
 
 `raise_dispute` takes a 32-byte `reason_hash` and persists a `DisputeInfo`
 record holding the ledger timestamp (`disputed_at`), the status to restore on
@@ -263,7 +266,7 @@ overwritten, so the original approver must opt in again. `cxlappr` carries
 |---|---|---|---|---|---|---|
 | `admin_override_release` | admin | funded | any except `Released`, `Refunded` | `Released`; resets `YieldAccrued` | → freelancer, remaining | `admovrls` |
 | `admin_override_refund` | admin | `assert_not_paused`; funded | any except `Released`, `Refunded` | `Refunded`; resets `YieldAccrued` | → client, remaining | `admovrf` |
-| `admin_override_streaming_release` | admin | funded | `Disputed` | `Refunded`, `Split` or `Released` depending on the shares | → client and → freelancer by elapsed time, capped at available balance | `admstrm` |
+| `admin_override_streaming_release` | admin | funded | `Disputed` | `Refunded`, `Split` or `Released` depending on the shares | rejects with `InsufficientBalance` if available balance is below remaining; otherwise → client and → freelancer by elapsed time | `admstrm` |
 | `multisig_admin_override_release` | admin | `MultisigLocked` set; funded | any except `Released`, `Refunded` | `Released`; clears `MultisigLocked` | → freelancer, remaining | `msadmrel` |
 | `multisig_admin_override_refund` | admin | `MultisigLocked` set; funded | any except `Released`, `Refunded` | `Refunded`; clears `MultisigLocked` | → client, remaining | `msadmref` |
 | `admin_override_tax_release` | admin | funded; tax record present | any except `Released`, `Refunded` | `Released`; removes tax record | → freelancer, net amount | `adtxrls` |
