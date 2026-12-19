@@ -6303,8 +6303,9 @@ impl MilestoneEscrow {
     /// Resolve a disputed milestone by releasing its remaining balance to
     /// either the freelancer or the client.
     ///
-    /// Only callable while the milestone is `Disputed`. The payout is capped
-    /// at the contract's current token balance in case a shortfall exists.
+    /// Only callable while the milestone is `Disputed`. The full remaining
+    /// amount must be available or the call returns `InsufficientBalance`.
+    /// The arbiter fee is deducted first; the selected party receives the rest.
     /// A full release increments both parties' reputation.
     ///
     /// # Parameters
@@ -6336,11 +6337,13 @@ impl MilestoneEscrow {
     /// * `NotInitialized`   – Contract has not been initialized.
     /// * `Unauthorized`     – `arbiter` does not match the job's arbiter.
     /// * `NotFunded`        – The escrow has not been funded yet.
+    /// * `InvalidMilestone`– `milestone_index` is out of range.
     /// * `InvalidStatus`    – The milestone is not currently `Disputed`.
     /// * `NotAccepted`      – The freelancer or arbiter has not accepted the
     ///                        job.
     /// * `InvalidAmount`    – The milestone's remaining balance is not positive.
-    /// * `EmptyBalance`     – The contract's token balance is not positive.
+    /// * `InsufficientBalance` – The contract's available token balance is
+    ///                           below the milestone's remaining amount.
     pub fn resolve_dispute(
         env: Env,
         arbiter: Address,
@@ -6434,8 +6437,8 @@ impl MilestoneEscrow {
             DisputeResolvedEvent {
                 milestone_index,
                 arbiter: meta.arbiter.clone(),
-                // `amount` is what was owed before capping to the available
-                // balance; `paid_amount` is what actually moved to the
+                // `amount` is what was owed before deducting the arbiter fee;
+                // `paid_amount` is what actually moved to the winning party,
                 // winning party, excluding the arbiter fee.
                 amount: remaining,
                 paid_amount: payout,
@@ -6519,6 +6522,20 @@ impl MilestoneEscrow {
     /// bytes are accepted, exactly like `raise_dispute`'s `reason_hash`. The
     /// `DisputeInfo` record is deleted by this call (existing behaviour), so
     /// the event is where the commitment survives.
+    ///
+    /// # Errors
+    /// * `Paused` – The contract is paused.
+    /// * `InvalidAddress` – `arbiter` is a zero address or the contract address.
+    /// * `NotInitialized` – The contract has not been initialized.
+    /// * `Unauthorized` – `arbiter` does not match the job's arbiter.
+    /// * `NotFunded` – The escrow has not been funded.
+    /// * `InvalidStatus` – The milestone is not currently `Disputed`.
+    /// * `NotAccepted` – The freelancer or arbiter has not accepted the job.
+    /// * `InvalidAmount` – The remaining amount is not positive or arithmetic
+    ///   overflows while calculating the payout.
+    /// * `InsufficientBalance` – The contract's available token balance is
+    ///   below the milestone's remaining amount.
+    /// * `InvalidRatio` – `client_refund_bps` exceeds 10,000.
     pub fn apply_dispute_arbitration_split(
         env: Env,
         arbiter: Address,
@@ -10651,6 +10668,8 @@ impl MilestoneEscrow {
     /// * `InvalidAmount`   – Remaining balance is ≤ 0, or arithmetic overflow.
     /// * `InvalidRatio`    – `total_seconds` ≤ 0, or `elapsed_seconds` is
     ///                       negative or exceeds `total_seconds`.
+    /// * `InsufficientBalance` – The contract's available token balance is
+    ///                           below the milestone's remaining amount.
     pub fn admin_override_streaming_release(
         env: Env,
         admin: Address,
