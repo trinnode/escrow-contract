@@ -6439,7 +6439,7 @@ impl MilestoneEscrow {
                 arbiter: meta.arbiter.clone(),
                 // `amount` is what was owed before deducting the arbiter fee;
                 // `paid_amount` is what actually moved to the winning party,
-                // winning party, excluding the arbiter fee.
+                // excluding the arbiter fee.
                 amount: remaining,
                 paid_amount: payout,
                 arbiter_fee_amount,
